@@ -109,8 +109,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
     // Contrôle sans envoi : https://gourmetdistri.fr/contact.php?verif
     if (isset($_GET['verif'])) {
         header('Content-Type: application/json; charset=utf-8');
+        $c = configEnvoi($dossier, $prive);
         echo json_encode([
-            'envoi_configure' => configEnvoi($dossier, $prive) !== null,
+            'envoi_configure' => $c !== null,
+            // Envoi SMTP authentifié chez OVH (jamais la fonction mail() de PHP), depuis une adresse du domaine
+            'smtp_ovh_ssl_465' => $c !== null && (string) ($c['host'] ?? 'ssl0.ovh.net') === 'ssl0.ovh.net' && (int) ($c['port'] ?? 465) === 465,
+            'expediteur_du_domaine' => $c !== null && (bool) preg_match('/@gourmetdistri\.fr$/i', (string) $c['user']),
             'copie_de_secours_possible' => is_dir($dossier) ? is_writable($dossier) : is_writable($prive),
         ]);
         exit;
@@ -379,13 +383,18 @@ if (!$ok1) {
 }
 
 // 2. Accusé de réception au prospect
+// Il part vers l'adresse saisie dans le formulaire : il ne reprend pas le texte libre « Vos besoins », pour que
+// personne ne puisse se servir du formulaire pour faire envoyer son propre message par notre adresse.
+// Demande signalée « À vérifier » (lien dans le texte) : pas d'accusé de réception.
+if ($aVerifier) {
+    repondre(true, '', $json);
+}
 $prenom = $d['nom'];
 $recap = tableau([
     'Établissement' => h($d['etablissement']),
     'Type' => h($d['type']),
     'Ville' => h($d['ville']),
     'Téléphone' => h($d['telephone']),
-    'Vos besoins' => $d['besoins'] !== '' ? nl2br(h($d['besoins'])) : '<em>Non précisés</em>',
 ]);
 $html2 = enveloppe('Votre demande est bien arrivée', '<p style="margin:0 0 12px">Bonjour ' . h($prenom) . ',</p>'
     . '<p style="margin:0 0 12px">Merci de l\'intérêt que vous portez à Gourmet Distri. Votre demande est entre les mains de notre service commercial : un interlocuteur vous rappelle pour faire le point sur vos besoins et vous présenter nos conditions.</p>'
